@@ -1,0 +1,316 @@
+import React, { useState, useMemo } from 'react';
+import { TrendingUp, TrendingDown, X, PlusCircle, ListPlus, Trash2 } from 'lucide-react';
+
+// Komponen untuk kartu ringkasan (Pemasukan, Pengeluaran, Saldo)
+const SummaryCard = ({ title, amount, color, icon }) => (
+  <div className={`flex-1 p-6 bg-white border border-gray-200 rounded-xl shadow-sm`}>
+    <div className="flex items-center justify-between">
+      <p className="text-sm font-medium text-gray-500">{title}</p>
+      <div className={`p-2 rounded-full ${color.bg}`}>
+        {icon}
+      </div>
+    </div>
+    <p className={`mt-2 text-3xl font-bold ${color.text}`}>
+      {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount)}
+    </p>
+  </div>
+);
+
+// Komponen untuk setiap item dalam daftar transaksi
+const TransactionItem = ({ transaction, onDelete }) => {
+  const isIncome = transaction.type === 'income';
+  const amountColor = isIncome ? 'text-green-600' : 'text-red-600';
+  const Icon = isIncome ? TrendingUp : TrendingDown;
+
+  return (
+    <li className="flex items-center justify-between p-4 space-x-4 bg-white rounded-lg hover:bg-gray-50 transition-colors duration-200 group">
+      <div className="flex items-center space-x-4 flex-grow">
+        <div className={`p-2 rounded-full ${isIncome ? 'bg-green-100' : 'bg-red-100'}`}>
+          <Icon className={`${amountColor} w-5 h-5`} />
+        </div>
+        <div>
+          <p className="font-semibold text-gray-800">{transaction.description}</p>
+          <p className="text-sm text-gray-500">{transaction.category} • {new Date(transaction.date).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+        </div>
+      </div>
+      <div className="flex items-center gap-4">
+        <p className={`font-bold text-lg ${amountColor}`}>
+          {isIncome ? '+' : '-'} {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(transaction.amount)}
+        </p>
+        <button 
+          onClick={() => onDelete(transaction.id)} 
+          className="text-gray-400 hover:text-red-600 p-2 rounded-full hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+          aria-label="Hapus transaksi"
+        >
+          <Trash2 size={18} />
+        </button>
+      </div>
+    </li>
+  );
+};
+
+// Komponen Modal generik
+const Modal = ({ isOpen, onClose, title, children }) => {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md m-4 transform transition-all duration-300 scale-95 animate-modal-enter">
+        <div className="flex items-center justify-between p-6 border-b border-gray-200">
+          <h3 className="text-xl font-bold text-gray-800">{title}</h3>
+          <button onClick={onClose} className="p-2 text-gray-500 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500">
+            <X size={24} />
+          </button>
+        </div>
+        <div className="p-6">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Komponen utama aplikasi
+export default function App() {
+  // State untuk menyimpan daftar transaksi
+  const [transactions, setTransactions] = useState([
+    { id: 1, type: 'income', category: 'Gaji', description: 'Gaji Bulanan', amount: 8000000, date: '2024-07-25' },
+    { id: 2, type: 'expense', category: 'Makanan', description: 'Belanja Mingguan', amount: 500000, date: '2024-07-26' },
+    { id: 3, type: 'expense', category: 'Transportasi', description: 'Bensin Motor', amount: 100000, date: '2024-07-27' },
+    { id: 4, type: 'income', category: 'Bonus', description: 'Bonus Proyek', amount: 1500000, date: '2024-07-28' },
+  ]);
+
+  // State untuk menyimpan daftar kategori
+  const [categories, setCategories] = useState([
+    { id: 1, name: 'Gaji' },
+    { id: 2, name: 'Makanan' },
+    { id: 3, name: 'Transportasi' },
+    { id: 4, name: 'Hiburan' },
+    { id: 5, name: 'Tagihan' },
+    { id: 6, name: 'Bonus' },
+  ]);
+
+  // State untuk mengontrol visibilitas modal
+  const [isTransactionModalOpen, setTransactionModalOpen] = useState(false);
+  const [isCategoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [isDeleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [transactionToDelete, setTransactionToDelete] = useState(null);
+  
+  // State untuk form input transaksi
+  const [newTransaction, setNewTransaction] = useState({
+    type: 'expense',
+    description: '',
+    amount: '',
+    category: '',
+    date: new Date().toISOString().split('T')[0],
+  });
+
+  // State untuk form input kategori baru
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  // Menghitung total pemasukan, pengeluaran, dan saldo
+  const { totalIncome, totalExpense, balance } = useMemo(() => {
+    const income = transactions
+      .filter(t => t.type === 'income')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const expense = transactions
+      .filter(t => t.type === 'expense')
+      .reduce((sum, t) => sum + t.amount, 0);
+    return {
+      totalIncome: income,
+      totalExpense: expense,
+      balance: income - expense,
+    };
+  }, [transactions]);
+
+  // Handler untuk perubahan input pada form transaksi
+  const handleTransactionChange = (e) => {
+    const { name, value } = e.target;
+    setNewTransaction(prev => ({ ...prev, [name]: value }));
+  };
+
+  // Handler untuk submit form transaksi baru
+  const handleTransactionSubmit = (e) => {
+    e.preventDefault();
+    if (!newTransaction.description || !newTransaction.amount || !newTransaction.category || !newTransaction.date) {
+      // Sebaiknya gunakan notifikasi custom daripada alert
+      return;
+    }
+    setTransactions(prev => [
+      ...prev,
+      {
+        id: Date.now(),
+        ...newTransaction,
+        amount: parseFloat(newTransaction.amount),
+      },
+    ]);
+    setNewTransaction({
+      type: 'expense',
+      description: '',
+      amount: '',
+      category: '',
+      date: new Date().toISOString().split('T')[0],
+    });
+    setTransactionModalOpen(false);
+  };
+
+  // Handler untuk submit form kategori baru
+  const handleCategorySubmit = (e) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+    if (categories.some(cat => cat.name.toLowerCase() === newCategoryName.trim().toLowerCase())) {
+        return;
+    }
+    setCategories(prev => [...prev, { id: Date.now(), name: newCategoryName.trim() }]);
+    setNewCategoryName('');
+    setCategoryModalOpen(false);
+  };
+
+  // Handler untuk meminta konfirmasi hapus
+  const requestDelete = (id) => {
+    setTransactionToDelete(id);
+    setDeleteConfirmOpen(true);
+  };
+
+  // Handler untuk konfirmasi dan melakukan penghapusan
+  const confirmDelete = () => {
+    setTransactions(prev => prev.filter(tx => tx.id !== transactionToDelete));
+    setDeleteConfirmOpen(false);
+    setTransactionToDelete(null);
+  };
+
+  return (
+    <div className="bg-slate-50 min-h-screen font-sans text-gray-800">
+      <style>{`
+        @keyframes modal-enter {
+          from { opacity: 0; transform: scale(0.9); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        .animate-modal-enter { animation: modal-enter 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+      `}</style>
+      <main className="max-w-4xl mx-auto p-4 md:p-8">
+        <header className="mb-8">
+          <h1 className="text-4xl font-bold text-teal-700">Pelacak Finansial</h1>
+          <p className="text-gray-500 mt-1">Selamat datang! Mari kelola keuangan Anda dengan lebih baik.</p>
+        </header>
+
+        {/* Bagian Ringkasan */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <SummaryCard title="Total Pemasukan" amount={totalIncome} color={{ text: 'text-green-600', bg: 'bg-green-100' }} icon={<TrendingUp className="w-6 h-6 text-green-600" />} />
+          <SummaryCard title="Total Pengeluaran" amount={totalExpense} color={{ text: 'text-red-600', bg: 'bg-red-100' }} icon={<TrendingDown className="w-6 h-6 text-red-600" />} />
+          <SummaryCard title="Saldo Saat Ini" amount={balance} color={{ text: 'text-teal-600', bg: 'bg-teal-100' }} icon={<span className="text-2xl font-bold text-teal-600">Rp</span>} />
+        </section>
+
+        {/* Bagian Aksi (Tombol) */}
+        <section className="flex flex-col sm:flex-row items-center justify-between mb-6 gap-4">
+            <h2 className="text-2xl font-bold text-gray-700">Riwayat Transaksi</h2>
+            <div className="flex gap-3">
+                <button
+                    onClick={() => setTransactionModalOpen(true)}
+                    className="flex items-center gap-2 w-full sm:w-auto justify-center px-5 py-3 bg-teal-500 text-white font-semibold rounded-lg shadow-md hover:bg-teal-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 transition-all duration-200"
+                >
+                    <PlusCircle size={20} />
+                    Tambah Transaksi
+                </button>
+                 <button
+                    onClick={() => setCategoryModalOpen(true)}
+                    className="flex items-center gap-2 w-full sm:w-auto justify-center px-5 py-3 bg-white border border-gray-300 text-gray-700 font-semibold rounded-lg shadow-sm hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 transition-all duration-200"
+                >
+                    <ListPlus size={20} />
+                    Tambah Kategori
+                </button>
+            </div>
+        </section>
+
+        {/* Daftar Transaksi */}
+        <section>
+          {transactions.length > 0 ? (
+            <ul className="space-y-3">
+              {transactions.sort((a, b) => new Date(b.date) - new Date(a.date)).map(tx => (
+                <TransactionItem key={tx.id} transaction={tx} onDelete={requestDelete} />
+              ))}
+            </ul>
+          ) : (
+            <div className="text-center py-12 bg-white rounded-lg">
+              <p className="text-gray-500">Belum ada transaksi. Mulai tambahkan sekarang!</p>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Modal Tambah Transaksi */}
+      <Modal isOpen={isTransactionModalOpen} onClose={() => setTransactionModalOpen(false)} title="Tambah Transaksi Baru">
+        <form onSubmit={handleTransactionSubmit} className="space-y-6">
+            {/* Form fields... */}
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Jenis Transaksi</label>
+                <div className="flex gap-4">
+                    <label className="flex items-center gap-2 p-3 border rounded-lg flex-1 cursor-pointer transition-colors" style={{borderColor: newTransaction.type === 'income' ? '#10b981' : '#d1d5db', backgroundColor: newTransaction.type === 'income' ? '#f0fdfa' : 'white'}}>
+                        <input type="radio" name="type" value="income" checked={newTransaction.type === 'income'} onChange={handleTransactionChange} className="form-radio text-green-500 focus:ring-green-500" />
+                        Pemasukan
+                    </label>
+                    <label className="flex items-center gap-2 p-3 border rounded-lg flex-1 cursor-pointer transition-colors" style={{borderColor: newTransaction.type === 'expense' ? '#ef4444' : '#d1d5db', backgroundColor: newTransaction.type === 'expense' ? '#fef2f2' : 'white'}}>
+                        <input type="radio" name="type" value="expense" checked={newTransaction.type === 'expense'} onChange={handleTransactionChange} className="form-radio text-red-500 focus:ring-red-500" />
+                        Pengeluaran
+                    </label>
+                </div>
+            </div>
+            <div>
+                <label htmlFor="description" className="block text-sm font-medium text-gray-700 mb-1">Deskripsi</label>
+                <input type="text" name="description" id="description" value={newTransaction.description} onChange={handleTransactionChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="cth: Kopi sore" required />
+            </div>
+            <div>
+                <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-1">Jumlah (Rp)</label>
+                <input type="number" name="amount" id="amount" value={newTransaction.amount} onChange={handleTransactionChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="cth: 25000" required />
+            </div>
+            <div>
+                <label htmlFor="category" className="block text-sm font-medium text-gray-700 mb-1">Kategori</label>
+                <select name="category" id="category" value={newTransaction.category} onChange={handleTransactionChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" required>
+                    <option value="" disabled>Pilih Kategori</option>
+                    {categories.map(cat => (
+                        <option key={cat.id} value={cat.name}>{cat.name}</option>
+                    ))}
+                </select>
+            </div>
+            <div>
+                <label htmlFor="date" className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
+                <input type="date" name="date" id="date" value={newTransaction.date} onChange={handleTransactionChange} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500" required />
+            </div>
+            <div className="flex justify-end gap-3 pt-4">
+                <button type="button" onClick={() => setTransactionModalOpen(false)} className="px-6 py-2 bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200">Batal</button>
+                <button type="submit" className="px-6 py-2 bg-teal-500 text-white font-semibold rounded-lg hover:bg-teal-600">Simpan</button>
+            </div>
+        </form>
+      </Modal>
+
+      {/* Modal Tambah Kategori */}
+      <Modal isOpen={isCategoryModalOpen} onClose={() => setCategoryModalOpen(false)} title="Tambah Kategori Baru">
+        <form onSubmit={handleCategorySubmit} className="space-y-4">
+            <div>
+                <label htmlFor="newCategoryName" className="block text-sm font-medium text-gray-700 mb-1">Nama Kategori</label>
+                <input type="text" id="newCategoryName" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="cth: Investasi" required />
+            </div>
+            <div className="flex justify-end gap-3 pt-4">
+                <button type="button" onClick={() => setCategoryModalOpen(false)} className="px-6 py-2 bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200">Batal</button>
+                <button type="submit" className="px-6 py-2 bg-teal-500 text-white font-semibold rounded-lg hover:bg-teal-600">Tambah</button>
+            </div>
+        </form>
+      </Modal>
+      
+      {/* Modal Konfirmasi Hapus */}
+      <Modal isOpen={isDeleteConfirmOpen} onClose={() => setDeleteConfirmOpen(false)} title="Konfirmasi Hapus">
+        <div>
+          <p className="text-gray-600 mb-6">Apakah Anda yakin ingin menghapus transaksi ini?</p>
+          <div className="flex justify-end gap-3">
+            <button onClick={() => setDeleteConfirmOpen(false)} className="px-6 py-2 bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200">
+              Batal
+            </button>
+            <button onClick={confirmDelete} className="px-6 py-2 bg-red-500 text-white font-semibold rounded-lg hover:bg-red-600">
+              Hapus
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
